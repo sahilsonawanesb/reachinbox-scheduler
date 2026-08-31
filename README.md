@@ -284,6 +284,7 @@ Open another terminal:
 cd backend
 ```
 
+
 Then run:
 
 ```bash
@@ -300,6 +301,10 @@ The worker is responsible for:
 * Updating email job status
 
 ---
+
+
+Seed an Ethereal sender
+In a third terminal: `npm run seed:ethereal -- 2` prints two sets of fake SMTP creds. Use VS Code's REST Client extension (or Postman/Thunder Client) to POST one to http://localhost:4000/senders — or just add a small seed script under prisma/seed.ts if you want it automatic on migrate.
 
 # 🖥️ Running the Frontend
 
