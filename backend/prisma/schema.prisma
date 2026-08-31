@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EmailStatus {
+  PENDING     // created, waiting for its scheduled time
+  QUEUED      // has an active BullMQ delayed job
+  RATE_LIMITED // hit hourly cap, waiting for next window
+  SENT
+  FAILED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  googleId  String   @unique
+  name      String
+  email     String   @unique
+  avatarUrl String?
+  createdAt DateTime @default(now())
+
+  senders       Sender[]
+  campaigns     Campaign[]
+  slackIntegration SlackIntegration?
+}
+
+model SlackIntegration {
+  id          String   @id @default(uuid())
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String   @unique
+  teamName    String
+  webhookUrl  String
+  accessToken String
+  createdAt   DateTime @default(now())
+}
+
+// A sending identity (Ethereal test account or real SMTP creds)
+model Sender {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id])
+  userId       String
+  fromEmail    String
+  smtpHost     String   @default("smtp.ethereal.email")
+  smtpPort     Int      @default(587)
+  smtpUser     String
+  smtpPass     String
+  maxPerHour   Int      @default(50) // per-sender override of global MAX_EMAILS_PER_HOUR
+  createdAt    DateTime @default(now())
+
+  emails EmailJob[]
+}
+
+// Groups a batch of scheduled sends from one "Compose" submission
+model Campaign {
+  id            String   @id @default(uuid())
+  user          User     @relation(fields: [userId], references: [id])
+  userId        String
+  subject       String
+  body          String   @db.Text
+  startTime     DateTime
+  delayMs       Int      // configured delay between emails in this campaign
+  hourlyLimit   Int?     // optional campaign-level override
+  createdAt     DateTime @default(now())
+
+  emails EmailJob[]
+}
+
+model EmailJob {
+  id            String      @id @default(uuid())
+  campaign      Campaign    @relation(fields: [campaignId], references: [id])
+  campaignId    String
+  sender        Sender      @relation(fields: [senderId], references: [id])
+  senderId      String
+
+  toEmail       String
+  subject       String
+  body          String      @db.Text
+
+  scheduledFor  DateTime    // the time this email SHOULD go out
+  sequence      Int         // monotonic order within the campaign, used to preserve
+                             // relative ordering when jobs get pushed to next hour window
+  status        EmailStatus @default(PENDING)
+  bullJobId     String?     @unique // deterministic id we hand to BullMQ == this row's id
+  attempts      Int         @default(0)
+  lastError     String?
+  sentAt        DateTime?
+  messageId     String?     // provider message id (Ethereal), also used for idempotency check
+
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status])
+  @@index([campaignId])
+  @@index([scheduledFor])
+}
